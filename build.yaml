@@ -1,0 +1,57 @@
+name: Build Balatro DS
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build ROMs
+    runs-on: ubuntu-latest
+    container: skylyrac/blocksds:slim-latest
+    steps:
+      - name: Clone this project
+        uses: actions/checkout@v4
+
+      - name: Clone MicroLua DS (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: asiekierka/micro-lua-ds
+          ref: 72c8b121759dc1983a64a45768be07688d0b6da7
+          submodules: recursive
+          path: microlua
+
+      - name: Install prerequisites
+        run: |
+          wf-pacman -S --noconfirm blocksds-ulibrary toolchain-gcc-arm-none-eabi-zlib toolchain-gcc-arm-none-eabi-libpng16
+
+      - name: Prepare MicroLua
+        run: |
+          cp main.c microlua/source/main.c
+          rm -rf microlua/Fat/lua/scripts microlua/Fat/lua/myboot_example.lua
+          cp shell.lua microlua/Fat/lua/libs/shell.lua
+          mkdir -p out/SD-card-version/balatro
+          tar -xzf game.tar.gz -C out/SD-card-version/balatro
+
+      - name: Build single-file ROM (game inside the ROM)
+        run: |
+          mkdir -p microlua/Fat/game
+          tar -xzf game.tar.gz -C microlua/Fat/game
+          make -C microlua LUAVER=52 NITROFS=true \
+            GAME_TITLE="Balatro DS" GAME_SUBTITLE="Fan port" GAME_AUTHOR="mphz / LocalThunk"
+          cp microlua/MicroLua-*.nds out/Balatro-DS.nds
+          rm -rf microlua/build microlua/MicroLua-*.nds microlua/Fat/game
+
+      - name: Build SD-card version (game files on the card)
+        run: |
+          make -C microlua LUAVER=52 NITROFS=false \
+            GAME_TITLE="Balatro DS" GAME_SUBTITLE="Fan port" GAME_AUTHOR="mphz / LocalThunk"
+          cp microlua/MicroLua-*.nds out/SD-card-version/Balatro-DS-SD.nds
+          cp -r microlua/Fat/lua out/SD-card-version/lua
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: Balatro-DS
+          path: out/
